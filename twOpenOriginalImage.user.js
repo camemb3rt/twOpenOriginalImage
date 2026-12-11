@@ -4,7 +4,7 @@
 // @namespace       http://furyu.hatenablog.com/
 // @author          Camembert
 // @license         MIT
-// @version         0.1.25
+// @version         0.1.26
 // @include         http://twitter.com/*
 // @include         https://twitter.com/*
 // @include         https://x.com/*
@@ -968,19 +968,12 @@ var NEW_UI_MEDIA_IMG_SELECTOR = 'img[src*="//pbs.twimg.com/media/"]',
 
 
 function is_new_ui_tweet( tweet ) {
-    return ( tweet?.tagName == 'ARTICLE' ) &&
-        ( !! tweet.querySelector( NEW_UI_MEDIA_IMG_SELECTOR ) ) &&
-        ( !! tweet.querySelector( NEW_UI_MEDIA_LINK_SELECTOR ) ) &&
-        ( ( ! tweet.hasAttribute( 'role' ) ) || ( !! tweet.querySelector( '[data-engagement-action]' ) ) );
+    return ( tweet?.tagName == 'ARTICLE' ) && ( ! tweet.hasAttribute( 'role' ) ) && ( !! tweet.querySelector( '[data-engagement-action]' ) );
 } // end of is_new_ui_tweet()
 
 
 function get_new_ui_tweets( node ) {
-    const tweets = to_array( node.querySelectorAll( 'article:not([role])' ) );
-    if ( node.matches?.( 'article:not([role])' ) ) {
-        tweets.unshift( node );
-    }
-    return tweets.filter( is_new_ui_tweet );
+    return to_array( node.querySelectorAll( 'article:not([role])' ) ).filter( is_new_ui_tweet );
 } // end of get_new_ui_tweets()
 
 
@@ -3092,6 +3085,33 @@ function initialize( user_options ) {
             }, 0 );
         };
 
+        w.twOpenOriginalImageShowImages = function ( img_urls, tweet, tweet_url, start_img_url, title ) {
+            if ( get_visible_overlay_container() ) {
+                close_overlay();
+            }
+            w.setTimeout( function () {
+                show_overlay( img_urls, tweet_url, title || OPTIONS.TITLE_PREFIX + 'Original images', start_img_url || img_urls[ 0 ], tweet, img_urls );
+            }, 0 );
+        };
+
+        w.twOpenOriginalImageDownloadOriginal = function ( img_url ) {
+            img_url = get_img_url_orig( img_url );
+            var filename = get_img_filename( img_url );
+            if ( typeof GM_xmlhttpRequest == 'function' ) {
+                GM_xmlhttpRequest( {
+                    method : 'GET',
+                    url : img_url,
+                    responseType : 'blob',
+                    onload : function ( response ) {
+                        save_blob( filename, response.response );
+                    }
+                } );
+            }
+            else {
+                fetch( img_url ).then( response => response.blob() ).then( blob => save_blob( filename, blob ) );
+            }
+        };
+
         function add_images_to_page( img_urls, tweet_url, parent, options ) {
             if ( ! options ) {
                 options = {};
@@ -4801,17 +4821,16 @@ function initialize( user_options ) {
             //} );
             */
             const
-                article_selector = is_react_tweetdeck() ? 'div[data-testid="cellInnerDiv"] article[role="article"]' : 'article[role="article"]',
-                articles = to_array( node.querySelectorAll( article_selector ) );
-            
-            if ( node.matches?.( article_selector ) ) {
-                articles.unshift( node );
-            }
-            
-            tweet_list = articles.filter( ( article ) => {
-                const has_image = article.querySelector( NEW_UI_MEDIA_IMG_SELECTOR ) || article.querySelector( 'div[aria-label] > img' ),
-                    has_media_link = article.querySelector( 'a[href*="/photo/"]' );
-                return has_image && has_media_link && ( !! add_open_button( article ) );
+               article_selector = is_react_tweetdeck() ? 'div[data-testid="cellInnerDiv"] article[role="article"]' : 'div[data-testid="primaryColumn"] article[role="article"]';
+               
+            tweet_list = to_array( node.querySelectorAll( article_selector ) ).filter( ( article ) => {
+                if ( ( ( article.getAttribute( 'data-testid' ) == 'tweet' ) || article.querySelector( 'div[data-testid="tweet"]' ) ) && article.querySelector( 'div[aria-label] > img' ) ) {
+                    if ( ! article.querySelector( 'a[role="link"][href*="/photo/"]' ) ) {
+                        return false;
+                    }
+                    return ( !! add_open_button( article ) );
+                }
+                return false;
             } );
 
             // [2026.11] 新UI (A/Bテスト): <article> に role / data-testid が無く、primaryColumn も無い場合がある
@@ -5954,6 +5973,113 @@ else {
 } )( window, document );
 
 // ■ end of file
+
+    function originalUrl( image ) {
+        const url = new URL( image.currentSrc || image.src, w.location.href );
+        url.searchParams.set( 'name', 'orig' );
+        return url.href;
+    }
+
+    function isTimeline() {
+        return ! /^\/[^/]+\/status\/\d+(?:\/|$)/.test( w.location.pathname );
+    }
+
+    function getTimelineImageLink( event ) {
+        const direct = event.target.closest?.( 'a[href*="/photo/"]' );
+        if ( direct ) {
+            return direct;
+        }
+        const image = event.target.closest?.( 'img[src*="pbs.twimg.com/media/"]' );
+        const tweet = image?.closest?.( 'article' );
+        if ( ! image || ! tweet ) {
+            return null;
+        }
+        return [ ...tweet.querySelectorAll( 'a[href*="/photo/"]' ) ].find( ( link ) => link.parentElement?.contains( image ) || link.parentElement === image.parentElement ) || null;
+    }
+
+    d.addEventListener( 'click', ( event ) => {
+        if ( ! isTimeline() || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ) {
+            return;
+        }
+        const link = getTimelineImageLink( event );
+        const tweet = link?.closest?.( 'article' );
+        if ( ! link || ! tweet || typeof w.twOpenOriginalImageShowImages !== 'function' ) {
+            return;
+        }
+        const images = [ ...tweet.querySelectorAll( 'img[src*="pbs.twimg.com/media/"]' ) ]
+            .map( originalUrl )
+            .filter( ( url, index, urls ) => urls.indexOf( url ) === index );
+        if ( ! images.length ) {
+            return;
+        }
+        const photoIndex = Math.max( 0, Number( link.href.match( /\/photo\/(\d+)/ )?.[ 1 ] || 1 ) - 1 );
+        const startUrl = images[ photoIndex ] || images[ 0 ];
+        const tweetUrl = link.href.replace( /\/photo\/\d+.*$/, '' );
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        w.twOpenOriginalImageShowImages( images, tweet, tweetUrl, startUrl, 'Original images' );
+    }, true );
+
+    let popupUpdatePending = false;
+
+    function updatePopupDownloadButton() {
+        popupUpdatePending = false;
+        if ( ! /\/status\/\d+\/photo\/\d+/.test( w.location.pathname ) ) {
+            return;
+        }
+        const popup = d.querySelector( '[aria-labelledby="modal-header"], [role="dialog"]' );
+        if ( ! popup ) {
+            return;
+        }
+        const image = [ ...popup.querySelectorAll( 'img[src*="pbs.twimg.com/media/"]' ) ]
+            .sort( ( first, second ) => ( second.getBoundingClientRect().width * second.getBoundingClientRect().height ) - ( first.getBoundingClientRect().width * first.getBoundingClientRect().height ) )[ 0 ];
+        if ( ! image ) {
+            return;
+        }
+        let button = popup.querySelector( '.tw-open-original-popup-download' );
+        if ( ! button ) {
+            button = d.createElement( 'button' );
+            button.className = 'tw-open-original-popup-download';
+            button.type = 'button';
+            button.appendChild( d.createTextNode( 'Download original' ) );
+            Object.assign( button.style, {
+                position : 'fixed',
+                zIndex : '2147483647',
+                bottom : '14px',
+                left : '50%',
+                transform : 'translateX(-50%)',
+                padding : '6px 10px',
+                border : '1px solid #536471',
+                borderRadius : '9999px',
+                color : '#ffffff',
+                background : '#0f1419',
+                font : '12px Arial, sans-serif',
+                cursor : 'pointer'
+            } );
+            button.addEventListener( 'click', ( event ) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if ( button.dataset.imageUrl ) {
+                    w.twOpenOriginalImageDownloadOriginal?.( button.dataset.imageUrl );
+                }
+            }, true );
+            popup.appendChild( button );
+        }
+        button.dataset.imageUrl = originalUrl( image );
+    }
+
+    function schedulePopupButton() {
+        if ( popupUpdatePending ) {
+            return;
+        }
+        popupUpdatePending = true;
+        w.setTimeout( updatePopupDownloadButton, 50 );
+    }
+
+    new MutationObserver( schedulePopupButton ).observe( d.documentElement, { childList : true, subtree : true } );
+    d.addEventListener( 'click', schedulePopupButton, true );
+    schedulePopupButton();
+
 
 ( function ( w, d ) {
     'use strict';
