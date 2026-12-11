@@ -4,7 +4,7 @@
 // @namespace       http://furyu.hatenablog.com/
 // @author          Camembert
 // @license         MIT
-// @version         0.1.24
+// @version         0.1.25
 // @include         http://twitter.com/*
 // @include         https://twitter.com/*
 // @include         https://x.com/*
@@ -968,12 +968,19 @@ var NEW_UI_MEDIA_IMG_SELECTOR = 'img[src*="//pbs.twimg.com/media/"]',
 
 
 function is_new_ui_tweet( tweet ) {
-    return ( tweet?.tagName == 'ARTICLE' ) && ( ! tweet.hasAttribute( 'role' ) ) && ( !! tweet.querySelector( '[data-engagement-action]' ) );
+    return ( tweet?.tagName == 'ARTICLE' ) &&
+        ( !! tweet.querySelector( NEW_UI_MEDIA_IMG_SELECTOR ) ) &&
+        ( !! tweet.querySelector( NEW_UI_MEDIA_LINK_SELECTOR ) ) &&
+        ( ( ! tweet.hasAttribute( 'role' ) ) || ( !! tweet.querySelector( '[data-engagement-action]' ) ) );
 } // end of is_new_ui_tweet()
 
 
 function get_new_ui_tweets( node ) {
-    return to_array( node.querySelectorAll( 'article:not([role])' ) ).filter( is_new_ui_tweet );
+    const tweets = to_array( node.querySelectorAll( 'article:not([role])' ) );
+    if ( node.matches?.( 'article:not([role])' ) ) {
+        tweets.unshift( node );
+    }
+    return tweets.filter( is_new_ui_tweet );
 } // end of get_new_ui_tweets()
 
 
@@ -4794,16 +4801,17 @@ function initialize( user_options ) {
             //} );
             */
             const
-               article_selector = is_react_tweetdeck() ? 'div[data-testid="cellInnerDiv"] article[role="article"]' : 'div[data-testid="primaryColumn"] article[role="article"]';
-               
-            tweet_list = to_array( node.querySelectorAll( article_selector ) ).filter( ( article ) => {
-                if ( ( ( article.getAttribute( 'data-testid' ) == 'tweet' ) || article.querySelector( 'div[data-testid="tweet"]' ) ) && article.querySelector( 'div[aria-label] > img' ) ) {
-                    if ( ! article.querySelector( 'a[role="link"][href*="/photo/"]' ) ) {
-                        return false;
-                    }
-                    return ( !! add_open_button( article ) );
-                }
-                return false;
+                article_selector = is_react_tweetdeck() ? 'div[data-testid="cellInnerDiv"] article[role="article"]' : 'article[role="article"]',
+                articles = to_array( node.querySelectorAll( article_selector ) );
+            
+            if ( node.matches?.( article_selector ) ) {
+                articles.unshift( node );
+            }
+            
+            tweet_list = articles.filter( ( article ) => {
+                const has_image = article.querySelector( NEW_UI_MEDIA_IMG_SELECTOR ) || article.querySelector( 'div[aria-label] > img' ),
+                    has_media_link = article.querySelector( 'a[href*="/photo/"]' );
+                return has_image && has_media_link && ( !! add_open_button( article ) );
             } );
 
             // [2026.11] 新UI (A/Bテスト): <article> に role / data-testid が無く、primaryColumn も無い場合がある
