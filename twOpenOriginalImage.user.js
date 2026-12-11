@@ -4,7 +4,7 @@
 // @namespace       http://furyu.hatenablog.com/
 // @author          Camembert
 // @license         MIT
-// @version         0.1.26
+// @version         0.1.27
 // @include         http://twitter.com/*
 // @include         https://twitter.com/*
 // @include         https://x.com/*
@@ -5974,6 +5974,9 @@ else {
 
 // ■ end of file
 
+( function ( w, d ) {
+    'use strict';
+
     function originalUrl( image ) {
         const url = new URL( image.currentSrc || image.src, w.location.href );
         url.searchParams.set( 'name', 'orig' );
@@ -6079,6 +6082,8 @@ else {
     new MutationObserver( schedulePopupButton ).observe( d.documentElement, { childList : true, subtree : true } );
     d.addEventListener( 'click', schedulePopupButton, true );
     schedulePopupButton();
+
+} )( window, document );
 
 
 ( function ( w, d ) {
